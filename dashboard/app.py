@@ -1,10 +1,13 @@
 
 import streamlit as st
 import pandas as pd
+import numpy as np
 import plotly.express as px
 import joblib
 
 from pathlib import Path
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.inspection import permutation_importance
 
 
 # --------------------------------------------------
@@ -100,10 +103,20 @@ if page == "Overview":
         st.metric("Total Products", df["item"].nunique())
 
     with col3:
-        st.metric("Model MAE", "6.33")
+        st.metric(
+            "Model MAE",
+            f"{mean_absolute_error(predictions_df['actual_sales'], predictions_df['predicted_sales']):.2f}"
+        )
 
     with col4:
-        st.metric("Model RMSE", "8.23")
+        rmse = np.sqrt(
+            mean_squared_error(
+                predictions_df["actual_sales"],
+                predictions_df["predicted_sales"]
+            )
+        )
+
+        st.metric("Model RMSE", f"{rmse:.2f}")
 
     st.divider()
 
@@ -150,7 +163,10 @@ elif page == "Sales Forecasting":
 
     st.title("🔮 Sales Forecasting")
 
-    st.write("Generate a next-day sales prediction.")
+    st.write(
+        "Generate a historical next-day sales prediction "
+        "using the latest available data."
+    )
 
     store = st.selectbox(
         "Select Store",
@@ -169,28 +185,46 @@ elif page == "Sales Forecasting":
 
     if st.button("Predict Next-Day Sales"):
 
-        latest = history.iloc[-1]
+        if len(history) < 28:
 
-        input_data = pd.DataFrame([{
-            "store": store,
-            "item": item,
-            "day_of_week": (latest["date"] + pd.Timedelta(days=1)).dayofweek,
-            "month": (latest["date"] + pd.Timedelta(days=1)).month,
-            "day_of_year": (latest["date"] + pd.Timedelta(days=1)).dayofyear,
-            "lag_1": latest["sales"],
-            "lag_7": history.iloc[-7]["sales"],
-            "lag_14": history.iloc[-14]["sales"],
-            "lag_28": history.iloc[-28]["sales"],
-            "rolling_mean_7": history.tail(7)["sales"].mean()
-        }])
+            st.error(
+                "Not enough historical data to generate a prediction."
+            )
 
-        input_data = input_data[features]
+        else:
 
-        prediction = model.predict(input_data)[0]
+            latest = history.iloc[-1]
 
-        st.success(
-            f"Predicted next-day sales: {prediction:.2f} units"
-        )
+            forecast_date = (
+                latest["date"] + pd.Timedelta(days=1)
+            )
+
+            st.info(
+                f"Forecast date: {forecast_date.strftime('%d %B %Y')}"
+            )
+
+            input_data = pd.DataFrame([{
+                "store": store,
+                "item": item,
+                "day_of_week": forecast_date.dayofweek,
+                "month": forecast_date.month,
+                "day_of_year": forecast_date.dayofyear,
+                "lag_1": history.iloc[-1]["sales"],
+                "lag_7": history.iloc[-7]["sales"],
+                "lag_14": history.iloc[-14]["sales"],
+                "lag_28": history.iloc[-28]["sales"],
+                "rolling_mean_7": history.tail(7)["sales"].mean()
+            }])
+
+            input_data = input_data[features]
+
+            prediction = model.predict(input_data)[0]
+
+            prediction = max(0, prediction)
+
+            st.success(
+                f"Predicted next-day sales: {prediction:.2f} units"
+            )
 
 
 # --------------------------------------------------
@@ -201,8 +235,26 @@ elif page == "Model Performance":
 
     st.title("📉 Model Performance")
 
-    st.metric("Mean Absolute Error", "6.33")
-    st.metric("Root Mean Squared Error", "8.23")
+    actual = predictions_df["actual_sales"]
+    predicted = predictions_df["predicted_sales"]
+
+    mae = mean_absolute_error(actual, predicted)
+
+    rmse = np.sqrt(
+        mean_squared_error(actual, predicted)
+    )
+
+    col1, col2 = st.columns(2)
+
+    col1.metric(
+        "Mean Absolute Error",
+        f"{mae:.2f}"
+    )
+
+    col2.metric(
+        "Root Mean Squared Error",
+        f"{rmse:.2f}"
+    )
 
     st.subheader("Actual vs Predicted Sales")
 
@@ -218,13 +270,15 @@ elif page == "Model Performance":
 
     st.subheader("Prediction Error Distribution")
 
-    predictions_df["error"] = (
-        predictions_df["actual_sales"] -
-        predictions_df["predicted_sales"]
+    error_df = predictions_df.copy()
+
+    error_df["error"] = (
+        error_df["actual_sales"] -
+        error_df["predicted_sales"]
     )
 
     fig = px.histogram(
-        predictions_df,
+        error_df,
         x="error",
         nbins=50,
         title="Prediction Error Distribution"
@@ -246,22 +300,28 @@ elif page == "Feature Importance":
         "to model prediction performance."
     )
 
-    from sklearn.inspection import permutation_importance
+    validation_df = df[
+        df["date"] >= "2017-01-01"
+    ].copy()
 
-    importance = permutation_importance(
-        model,
-        df[features].sample(
-            n=min(5000, len(df)),
-            random_state=42
-        ),
-        df["sales"].sample(
-            n=min(5000, len(df)),
-            random_state=42
-        ),
-        n_repeats=3,
-        random_state=42,
-        scoring="neg_mean_absolute_error"
+    sample_df = validation_df.sample(
+        n=min(5000, len(validation_df)),
+        random_state=42
     )
+
+    X_sample = sample_df[features]
+    y_sample = sample_df["sales"]
+
+    with st.spinner("Calculating feature importance..."):
+
+        importance = permutation_importance(
+            model,
+            X_sample,
+            y_sample,
+            n_repeats=3,
+            random_state=42,
+            scoring="neg_mean_absolute_error"
+        )
 
     importance_df = pd.DataFrame({
         "Feature": features,
@@ -288,7 +348,7 @@ elif page == "Feature Importance":
 
 elif page == "Dataset Explorer":
 
-    st.title("🗂️ Dataset Explorer")
+    st.title("🗂 Dataset Explorer")
 
     st.write("Explore historical sales records.")
 
