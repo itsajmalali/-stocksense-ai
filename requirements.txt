@@ -16,3 +16,4 @@ streamlit
 # API
 fastapi
 uvicorn
+requests
