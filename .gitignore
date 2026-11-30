@@ -1,0 +1,41 @@
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Conda and environment files
+.env
+.env.*
+!.env.example
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets
+data/raw/*
+data/processed/*
+
+# Generated ML artifacts
+artifacts/models/*.joblib
+artifacts/predictions/*.csv
+
+# Python and application logs
+*.log
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Generated output files
+outputs/
+
+# Local agent configuration
+.agents/
+
+# OS files
+.DS_Store
