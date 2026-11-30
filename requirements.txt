@@ -12,3 +12,7 @@ plotly
 
 # Interactive dashboard
 streamlit
+
+# API
+fastapi
+uvicorn
